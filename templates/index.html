@@ -1,0 +1,334 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="csrf-token" content="{{ csrf_token }}">
+<title>Voice AI Demo</title>
+<link rel="icon" href="data:,">
+<style>
+  :root{
+    --bg:#f5f3ee; --card:#ffffff; --ink:#1d1b16; --muted:#6f6a5e; --line:#e4e0d6;
+    --accent:#e0552b; --accent-ink:#ffffff; --user:#efeadf; --agent:#fdeee7; --ok:#2f8f5b; --warn:#b4531a;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#14130f; --card:#1d1b16; --ink:#f1eee6; --muted:#9a9486; --line:#2d2a22;
+      --accent:#f0693f; --user:#27241d; --agent:#33201a; --ok:#58c58a; --warn:#f0a060; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100vh;
+    display:flex;justify-content:center;padding:24px 16px}
+  .wrap{width:100%;max-width:760px}
+  header{margin-bottom:20px}
+  h1{font-size:28px;margin:0 0 4px;letter-spacing:-.02em}
+  header p{margin:0;color:var(--muted)}
+  .flow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:16px 0 0;font-size:13px;color:var(--muted)}
+  .flow span.step{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px 12px;color:var(--ink)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:24px}
+  .banner{display:none;margin-bottom:16px;padding:12px 14px;border-radius:12px;
+    background:var(--agent);color:var(--warn);border:1px solid var(--line);font-size:14px}
+  .banner.show{display:block}
+  .controls{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:8px}
+  label{font-size:13px;color:var(--muted);display:block;margin-bottom:4px}
+  select{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-width:220px}
+  select:disabled{opacity:.5}
+  .stage{display:flex;flex-direction:column;align-items:center;padding:20px 0 8px}
+  .orb{position:relative;width:120px;height:120px;border-radius:50%;border:0;cursor:pointer;
+    background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;
+    box-shadow:0 8px 24px rgba(224,85,43,.35);transition:transform .15s}
+  .orb:hover{transform:scale(1.03)} .orb:active{transform:scale(.97)}
+  .orb:focus-visible{outline:3px solid var(--ink);outline-offset:4px}
+  .orb svg{width:44px;height:44px}
+  .orb::before,.orb::after{content:"";position:absolute;inset:0;border-radius:50%;border:2px solid var(--accent);opacity:0}
+  body[data-state="listening"] .orb::before{animation:ring 1.8s ease-out infinite}
+  body[data-state="speaking"] .orb::before{animation:ring .9s ease-out infinite}
+  body[data-state="speaking"] .orb::after{animation:ring .9s ease-out .45s infinite}
+  body[data-state="thinking"] .orb{animation:pulse 1s ease-in-out infinite}
+  body[data-state="connecting"] .orb{animation:pulse 1.2s ease-in-out infinite;opacity:.8}
+  @keyframes ring{0%{transform:scale(1);opacity:.7}100%{transform:scale(1.7);opacity:0}}
+  @keyframes pulse{50%{transform:scale(.94)}}
+  @media (prefers-reduced-motion: reduce){ .orb,.orb::before,.orb::after{animation:none !important} }
+  .status{margin-top:18px;font-size:18px;font-weight:600}
+  .sub{color:var(--muted);font-size:14px;min-height:21px}
+  .bar{width:100%;max-width:320px;height:6px;background:var(--line);border-radius:999px;overflow:hidden;margin-top:14px;visibility:hidden}
+  .bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .5s linear}
+  body[data-live="1"] .bar{visibility:visible}
+  .actions{display:flex;gap:10px;margin-top:16px;visibility:hidden}
+  body[data-live="1"] .actions{visibility:visible}
+  button.ghost{font:inherit;background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:8px 16px;cursor:pointer}
+  button.ghost:hover{background:var(--bg)}
+  .metrics{display:flex;gap:12px;flex-wrap:wrap;margin:18px 0 0}
+  .metric{flex:1;min-width:140px;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+  .metric b{display:block;font-size:22px;letter-spacing:-.01em} .metric span{font-size:12px;color:var(--muted)}
+  h2{font-size:15px;margin:24px 0 8px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.06em}
+  .log{min-height:140px;max-height:340px;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:2px}
+  .empty{color:var(--muted);font-size:14px;padding:16px 0}
+  .msg{max-width:85%;padding:9px 13px;border-radius:14px;font-size:15px}
+  .msg small{display:block;font-size:11px;color:var(--muted);margin-bottom:1px;text-transform:uppercase;letter-spacing:.05em}
+  .msg.user{align-self:flex-end;background:var(--user);border-bottom-right-radius:4px}
+  .msg.agent{align-self:flex-start;background:var(--agent);border-bottom-left-radius:4px}
+  .msg.interim{opacity:.65}
+  footer{margin-top:16px;color:var(--muted);font-size:12.5px}
+</style>
+</head>
+<body data-state="idle" data-live="0">
+<div class="wrap">
+  <header>
+    <h1>Voice AI Demo</h1>
+    <p>Talk to an AI agent in real time. Press the button and start speaking.</p>
+    <div class="flow" aria-label="How it works">
+      <span class="step">Your voice</span> &rarr;
+      <span class="step">Speech-native model (hears audio directly, no separate speech-to-text)</span> &rarr;
+      <span class="step">AI voice (text-to-speech)</span>
+    </div>
+  </header>
+
+  <main class="card">
+    <div id="banner" class="banner" role="alert"></div>
+
+    <div class="controls">
+      <div>
+        <label for="persona">Agent role</label>
+        <select id="persona"></select>
+      </div>
+      <div>
+        <label for="voice">AI voice (Indian accent)</label>
+        <select id="voice" disabled></select>
+      </div>
+    </div>
+
+    <div class="stage">
+      <button id="orb" class="orb" aria-label="Start conversation">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8"/>
+        </svg>
+      </button>
+      <div id="status" class="status" aria-live="polite">Ready</div>
+      <div id="sub" class="sub">Click the microphone to begin</div>
+      <div class="bar" aria-hidden="true"><i id="barfill"></i></div>
+      <div class="actions">
+        <button id="mute" class="ghost">Mute mic</button>
+        <button id="end" class="ghost">End call</button>
+      </div>
+    </div>
+
+    <div class="metrics">
+      <div class="metric"><b id="m-time">0:00</b><span>Call time</span></div>
+      <div class="metric"><b id="m-delay">&ndash;</b><span>Last response delay (approx.)</span></div>
+      <div class="metric"><b id="m-avg">&ndash;</b><span>Average delay</span></div>
+    </div>
+
+    <h2>Conversation</h2>
+    <div id="log" class="log" aria-live="polite"><div class="empty">The transcript will appear here.</div></div>
+  </main>
+
+  <footer>
+    Response delay is measured in this browser, from when the agent starts thinking to when it starts speaking, so it is an approximation.
+    Demo calls stop automatically to save free minutes.
+  </footer>
+</div>
+
+<script src="{% static 'ultravox-client.bundle.js' %}"></script>
+<script>
+(function () {
+  const { UltravoxSession, UltravoxSessionStatus } = window.Ultravox;
+  const $ = (id) => document.getElementById(id);
+  const csrf = document.querySelector('meta[name="csrf-token"]').content;
+
+  let session = null, timerId = null, startedAt = 0, maxSeconds = 180, voicesReady = false;
+  let thinkAt = 0, delays = [], live = false, stopReason = '';
+
+  const STATUS_TEXT = {
+    connecting: ['Connecting…', 'Setting up the call'],
+    idle: ['Getting ready…', 'The agent is warming up'],
+    listening: ['Listening', 'Go ahead, speak naturally'],
+    thinking: ['Thinking…', 'You can still interrupt'],
+    speaking: ['Speaking', 'You can interrupt at any time'],
+    disconnecting: ['Ending call…', ''],
+  };
+
+  function setState(s, live_) {
+    document.body.dataset.state = s;
+    if (live_ !== undefined) document.body.dataset.live = live_ ? '1' : '0';
+  }
+  function showBanner(msg) {
+    const b = $('banner');
+    b.textContent = msg || '';
+    b.classList.toggle('show', !!msg);
+  }
+  function fmt(sec) {
+    const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
+    return m + ':' + String(s).padStart(2, '0');
+  }
+
+  async function loadConfig() {
+    try {
+      const r = await fetch('/api/config');
+      const c = await r.json();
+      if (!r.ok) throw new Error(c.error || 'Could not load demo settings.');
+      maxSeconds = c.maxCallSeconds || 180;
+      const sel = $('persona');
+      c.personas.forEach((p) => {
+        const o = document.createElement('option');
+        o.value = p.id; o.textContent = p.label; sel.appendChild(o);
+      });
+      if (!c.keyConfigured) showBanner('API key not found. Add ULTRAVOX_API_KEY to the .env file and restart the server.');
+      if (c.keyConfigured) {
+        const voiceResponse = await fetch('/api/voices');
+        const voiceData = await voiceResponse.json();
+        if (!voiceResponse.ok) throw new Error(voiceData.error || 'Could not load Indian voices.');
+        const voiceSelect = $('voice');
+        voiceData.voices.forEach((voice) => {
+          const option = document.createElement('option');
+          option.value = voice.id;
+          option.textContent = voice.name + ' — ' + voice.languageLabel;
+          voiceSelect.appendChild(option);
+        });
+        if (voiceData.configuredVoice) {
+          const configured = Array.from(voiceSelect.options).find(
+            (option) => option.value === voiceData.configuredVoice
+          );
+          if (configured) {
+            voiceSelect.value = configured.value;
+          } else {
+            const option = document.createElement('option');
+            option.value = voiceData.configuredVoice;
+            option.textContent = 'Configured voice (ULTRAVOX_VOICE)';
+            voiceSelect.insertBefore(option, voiceSelect.firstChild);
+          }
+        }
+        voiceSelect.disabled = false;
+        voicesReady = true;
+      }
+    } catch (e) {
+      showBanner(e && e.message ? e.message : 'Could not reach the demo server. Is it running?');
+    }
+  }
+
+  function renderTranscripts() {
+    const log = $('log');
+    const items = session ? session.transcripts : [];
+    log.textContent = '';
+    if (!items.length) {
+      const d = document.createElement('div'); d.className = 'empty';
+      d.textContent = 'The transcript will appear here.'; log.appendChild(d); return;
+    }
+    items.forEach((t) => {
+      const div = document.createElement('div');
+      div.className = 'msg ' + (t.speaker === 'user' ? 'user' : 'agent') + (t.isFinal ? '' : ' interim');
+      const who = document.createElement('small');
+      who.textContent = t.speaker === 'user' ? 'You' : 'Agent';
+      const txt = document.createElement('div'); txt.textContent = t.text;
+      div.appendChild(who); div.appendChild(txt); log.appendChild(div);
+    });
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function onStatus() {
+    const s = session.status;
+    if (s === UltravoxSessionStatus.THINKING) thinkAt = performance.now();
+    if (s === UltravoxSessionStatus.SPEAKING && thinkAt) {
+      const d = Math.round(performance.now() - thinkAt); thinkAt = 0;
+      delays.push(d);
+      $('m-delay').textContent = d + ' ms';
+      $('m-avg').textContent = Math.round(delays.reduce((a, b) => a + b, 0) / delays.length) + ' ms';
+    }
+    if (s === UltravoxSessionStatus.DISCONNECTED) { endUi(); return; }
+    const t = STATUS_TEXT[s] || [s, ''];
+    $('status').textContent = t[0]; $('sub').textContent = t[1];
+    setState(s, true);
+  }
+
+  function startTimer() {
+    startedAt = Date.now();
+    timerId = setInterval(() => {
+      const el = (Date.now() - startedAt) / 1000;
+      $('m-time').textContent = fmt(el);
+      $('barfill').style.width = Math.min(100, (el / maxSeconds) * 100) + '%';
+      if (el >= maxSeconds) { stopReason = 'Demo time limit reached (' + fmt(maxSeconds) + ').'; stop(); }
+    }, 500);
+  }
+
+  function endUi() {
+    clearInterval(timerId); timerId = null; live = false;
+    $('persona').disabled = false;
+    $('orb').setAttribute('aria-label', 'Start conversation');
+    setState('idle', false);
+    $('status').textContent = 'Call ended';
+    $('sub').textContent = stopReason || 'Click the microphone to talk again';
+    $('barfill').style.width = '0';
+    $('mute').textContent = 'Mute mic';
+    stopReason = '';
+  }
+
+  async function start() {
+    showBanner('');
+    if (!voicesReady) {
+      showBanner('Indian voices could not be loaded. Check the API key and try again.');
+      return;
+    }
+    delays = []; $('m-delay').textContent = '–'; $('m-avg').textContent = '–'; $('m-time').textContent = '0:00';
+    $('persona').disabled = true;
+    setState('connecting', true);
+    $('status').textContent = STATUS_TEXT.connecting[0]; $('sub').textContent = STATUS_TEXT.connecting[1];
+
+    try {
+      // 1) microphone permission first, so we can show a friendly message
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream.getTracks().forEach((t) => t.stop());
+
+      // 2) ask our Django server to create the call (it holds the API key)
+      const r = await fetch('/api/start-call', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
+        body: JSON.stringify({ persona: $('persona').value, voice: $('voice').value }),
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || 'Could not start the call.');
+
+      // 3) join the call from the browser
+      session = new UltravoxSession();
+      session.addEventListener('status', onStatus);
+      session.addEventListener('transcripts', renderTranscripts);
+      session.addEventListener('error', (e) => {
+        stopReason = 'The call ended unexpectedly: ' + (e.error && e.error.message ? e.error.message : 'network problem');
+      });
+      live = true;
+      $('orb').setAttribute('aria-label', 'End conversation');
+      renderTranscripts();
+      session.joinCall(data.joinUrl);
+      startTimer();
+    } catch (err) {
+      live = false;
+      $('persona').disabled = false;
+      setState('idle', false);
+      $('status').textContent = 'Could not start';
+      $('sub').textContent = '';
+      let msg = err && err.message ? err.message : String(err);
+      if (err && err.name === 'NotAllowedError') msg = 'Microphone access was blocked. Allow the microphone in your browser and try again.';
+      if (err && err.name === 'NotFoundError') msg = 'No microphone found. Connect one and try again.';
+      showBanner(msg);
+    }
+  }
+
+  async function stop() {
+    if (!session) return;
+    $('status').textContent = STATUS_TEXT.disconnecting[0];
+    try { await session.leaveCall(); } catch (e) {}
+  }
+
+  $('orb').addEventListener('click', () => { live ? stop() : start(); });
+  $('end').addEventListener('click', stop);
+  $('mute').addEventListener('click', () => {
+    if (!session) return;
+    session.toggleMicMute();
+    $('mute').textContent = session.isMicMuted ? 'Unmute mic' : 'Mute mic';
+  });
+  window.addEventListener('beforeunload', () => { if (session && live) session.leaveCall(); });
+
+  loadConfig();
+})();
+</script>
+</body>
+</html>
